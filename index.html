@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#0f1115" />
+<title>Rubik's Tic Tac Toe</title>
+<link rel="manifest" href="manifest.json" />
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: #0f1115; color: #fff;
+    font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    user-select: none; -webkit-user-select: none;
+    overscroll-behavior: none;
+  }
+  #canvas-wrap { position: fixed; inset: 0; }
+  canvas { display: block; touch-action: none; }
+
+  #top-bar {
+    position: absolute; top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px;
+    display: flex; gap: 8px; align-items: flex-start; justify-content: space-between;
+    pointer-events: none;
+  }
+  .pill {
+    background: rgba(20,22,26,0.85);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    padding: 8px 12px; font-size: 13px;
+    pointer-events: auto;
+    backdrop-filter: blur(8px);
+  }
+
+  #mode-toggle { display: flex; gap: 4px; padding: 4px; }
+  #mode-toggle button {
+    background: transparent; color: #fff;
+    border: none; padding: 6px 10px; border-radius: 8px;
+    font-size: 12px; cursor: pointer; font-weight: 500;
+  }
+  #mode-toggle button.active { background: #33DCAE; color: #0f1115; }
+
+  #reset-btn { cursor: pointer; color: #fff; font-weight: 500; }
+  #reset-btn:hover { background: rgba(40,44,50,0.95); }
+
+  #status-wrap {
+    position: absolute; top: max(70px, calc(env(safe-area-inset-top) + 60px));
+    left: 50%; transform: translateX(-50%);
+    pointer-events: none;
+  }
+  #status {
+    background: rgba(20,22,26,0.85);
+    padding: 10px 16px; border-radius: 14px;
+    font-size: 14px; font-weight: 500;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.06);
+    backdrop-filter: blur(8px);
+    white-space: nowrap;
+  }
+  #status .badge {
+    display: inline-block; width: 20px; height: 20px; border-radius: 50%;
+    text-align: center; line-height: 20px; font-weight: 700; margin-right: 6px;
+    vertical-align: middle; font-size: 12px;
+  }
+  #status .badge.x { background: #33DCAE; color: #0f1115; }
+  #status .badge.o { background: #C5C9CB; color: #0f1115; }
+  #status .phase { opacity: 0.65; font-weight: 400; margin-left: 4px; font-size: 12px; }
+
+  #controls {
+    position: absolute;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 8px; align-items: center;
+  }
+  .row { display: flex; gap: 5px; }
+  button.move {
+    background: rgba(26,29,34,0.92); color: #fff;
+    border: 1px solid rgba(255,255,255,0.10);
+    padding: 9px 0; min-width: 44px; border-radius: 10px;
+    font-weight: 600; font-size: 14px; cursor: pointer;
+    backdrop-filter: blur(8px);
+    transition: background 0.15s, transform 0.05s, opacity 0.15s;
+  }
+  button.move:hover:not(:disabled) { background: #33DCAE; color: #0f1115; border-color: #33DCAE; }
+  button.move:active:not(:disabled) { transform: scale(0.95); }
+  button.move:disabled { opacity: 0.3; cursor: not-allowed; }
+  button.move .p { color: #33DCAE; font-weight: 700; }
+
+  #hint {
+    font-size: 11px; opacity: 0.5; margin-top: 2px; text-align: center;
+    max-width: 90vw; line-height: 1.4;
+  }
+
+  #winner-overlay {
+    position: absolute; inset: 0; background: rgba(0,0,0,0.55);
+    display: none; align-items: center; justify-content: center; z-index: 10;
+    backdrop-filter: blur(4px);
+  }
+  #winner-card {
+    background: #fff; color: #1a1a1a; border-radius: 18px;
+    padding: 28px 36px; text-align: center;
+    box-shadow: 0 12px 48px rgba(0,0,0,0.5);
+    position: relative; overflow: hidden; min-width: 280px; max-width: 90vw;
+  }
+  #winner-card::after {
+    content: ''; position: absolute; top: -40px; right: -40px;
+    width: 120px; height: 120px; border-radius: 50%;
+    background: #33DCAE; opacity: 0.18;
+  }
+  #winner-card h2 { margin: 0 0 6px 0; font-size: 26px; color: #1FB089; }
+  #winner-card p { margin: 0 0 18px 0; color: #5b6166; font-size: 14px; }
+  #winner-card button {
+    background: #33DCAE; color: #0f1115; border: none;
+    padding: 10px 22px; border-radius: 10px; font-weight: 600;
+    cursor: pointer; font-size: 14px;
+  }
+  #winner-card button:hover { background: #1FB089; }
+
+  @media (max-height: 640px) {
+    #status-wrap { top: max(60px, calc(env(safe-area-inset-top) + 50px)); }
+    button.move { padding: 7px 0; min-width: 40px; font-size: 13px; }
+    #hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="canvas-wrap"></div>
+
+<div id="top-bar">
+  <div id="mode-toggle" class="pill" role="group">
+    <button id="mode-2p" class="active">2 Player</button>
+    <button id="mode-ai">vs AI</button>
+  </div>
+  <div id="reset-btn" class="pill">Reset</div>
+</div>
+
+<div id="status-wrap">
+  <div id="status">
+    <span class="badge x" id="badge">X</span>
+    <span id="status-text">Player 1 — click a sticker</span>
+    <span class="phase" id="status-phase">(place)</span>
+  </div>
+</div>
+
+<div id="controls">
+  <div class="row">
+    <button class="move" data-move="U">U</button>
+    <button class="move" data-move="U'">U<span class="p">'</span></button>
+    <button class="move" data-move="L">L</button>
+    <button class="move" data-move="L'">L<span class="p">'</span></button>
+    <button class="move" data-move="F">F</button>
+    <button class="move" data-move="F'">F<span class="p">'</span></button>
+  </div>
+  <div class="row">
+    <button class="move" data-move="D">D</button>
+    <button class="move" data-move="D'">D<span class="p">'</span></button>
+    <button class="move" data-move="R">R</button>
+    <button class="move" data-move="R'">R<span class="p">'</span></button>
+    <button class="move" data-move="B">B</button>
+    <button class="move" data-move="B'">B<span class="p">'</span></button>
+  </div>
+  <div id="hint">Drag the cube · Tap a white sticker · Then pick a move</div>
+</div>
+
+<div id="winner-overlay">
+  <div id="winner-card">
+    <h2 id="winner-title"></h2>
+    <p id="winner-sub"></p>
+    <button id="new-game">New Game</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const SPACING = 1.0;
+const CUBIE_SIZE = 0.95;
+const STICKER_SIZE = 0.86;
+const STICKER_OFFSET = 0.501;
+const ANIM_MS = 280;
+
+// ------- renderer -------
+const wrap = document.getElementById('canvas-wrap');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+function fitCamera() {
+  const aspect = window.innerWidth / window.innerHeight;
+  const dist = aspect < 1 ? 8.5 / aspect * 0.7 : 9.0;
+  const v = new THREE.Vector3(1, 0.9, 1.3).normalize().multiplyScalar(dist);
+  camera.position.copy(v);
+  camera.lookAt(0, 0, 0);
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+}
+fitCamera();
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const key = new THREE.DirectionalLight(0xffffff, 0.85); key.position.set(6, 10, 7); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, 0.35); fill.position.set(-6, -4, -6); scene.add(fill);
+
+const cubeGroup = new THREE.Group();
+scene.add(cubeGroup);
+
+const cubies = [];
+const stickers = [];
+const blackMat = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.55, metalness: 0.05 });
+
+function makeStickerTexture(mark) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fafafa'; ctx.fillRect(0, 0, 256, 256);
+  if (mark === 'X') {
+    ctx.strokeStyle = '#1FB089'; ctx.lineWidth = 36; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(64, 64); ctx.lineTo(192, 192);
+    ctx.moveTo(192, 64); ctx.lineTo(64, 192);
+    ctx.stroke();
+  } else if (mark === 'O') {
+    ctx.strokeStyle = '#5b6166'; ctx.lineWidth = 36;
+    ctx.beginPath(); ctx.arc(128, 128, 72, 0, Math.PI * 2); ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function setStickerMark(s, mark) {
+  s.userData.mark = mark;
+  const tex = makeStickerTexture(mark);
+  if (s.material.map) s.material.map.dispose();
+  s.material.map = tex;
+  s.material.needsUpdate = true;
+}
+
+function makeSticker(dir) {
+  const tex = makeStickerTexture(null);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.0 });
+  const geo = new THREE.PlaneGeometry(STICKER_SIZE, STICKER_SIZE);
+  const s = new THREE.Mesh(geo, mat);
+  const [dx, dy, dz] = dir;
+  s.position.set(dx * STICKER_OFFSET, dy * STICKER_OFFSET, dz * STICKER_OFFSET);
+  if (dx === 1)       s.rotation.y =  Math.PI / 2;
+  else if (dx === -1) s.rotation.y = -Math.PI / 2;
+  else if (dy === 1)  s.rotation.x = -Math.PI / 2;
+  else if (dy === -1) s.rotation.x =  Math.PI / 2;
+  else if (dz === -1) s.rotation.y =  Math.PI;
+  s.userData = { mark: null };
+  return s;
+}
+
+for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
+  const cubie = new THREE.Group();
+  cubie.position.set(x * SPACING, y * SPACING, z * SPACING);
+  cubie.userData = { gx: x, gy: y, gz: z };
+  cubie.add(new THREE.Mesh(new THREE.BoxGeometry(CUBIE_SIZE, CUBIE_SIZE, CUBIE_SIZE), blackMat));
+  const dirs = [
+    [1,0,0,x===1],[-1,0,0,x===-1],
+    [0,1,0,y===1],[0,-1,0,y===-1],
+    [0,0,1,z===1],[0,0,-1,z===-1],
+  ];
+  for (const [dx,dy,dz,has] of dirs) {
+    if (!has) continue;
+    const s = makeSticker([dx,dy,dz]);
+    cubie.add(s); stickers.push(s);
+  }
+  cubeGroup.add(cubie); cubies.push(cubie);
+}
+
+// ------- view rotation by drag -------
+const view = { dragging: false, px: 0, py: 0, moved: false, rx: -0.35, ry: -0.5, pid: null };
+cubeGroup.rotation.set(view.rx, view.ry, 0);
+
+const dom = renderer.domElement;
+dom.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  view.dragging = true; view.moved = false;
+  view.px = e.clientX; view.py = e.clientY;
+  view.pid = e.pointerId;
+  try { dom.setPointerCapture(e.pointerId); } catch (_) {}
+});
+dom.addEventListener('pointermove', (e) => {
+  if (!view.dragging || e.pointerId !== view.pid) return;
+  const dx = e.clientX - view.px;
+  const dy = e.clientY - view.py;
+  if (Math.hypot(dx, dy) > 4) view.moved = true;
+  view.ry += dx * 0.008;
+  view.rx += dy * 0.008;
+  view.rx = Math.max(-Math.PI / 2 + 0.15, Math.min(Math.PI / 2 - 0.15, view.rx));
+  cubeGroup.rotation.set(view.rx, view.ry, 0);
+  view.px = e.clientX; view.py = e.clientY;
+});
+function endPointer(e) {
+  if (e.pointerId !== view.pid) return;
+  const wasDragging = view.dragging;
+  view.dragging = false; view.pid = null;
+  if (wasDragging && !view.moved) handleClick(e);
+}
+dom.addEventListener('pointerup', endPointer);
+dom.addEventListener('pointercancel', endPointer);
+
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  fitCamera();
+});
+
+// ------- rotation -------
+let busy = false;
+
+const moveMap = {
+  "U":  { axis: 'y', layer:  1, dir: -1 },
+  "U'": { axis: 'y', layer:  1, dir:  1 },
+  "D":  { axis: 'y', layer: -1, dir:  1 },
+  "D'": { axis: 'y', layer: -1, dir: -1 },
+  "R":  { axis: 'x', layer:  1, dir: -1 },
+  "R'": { axis: 'x', layer:  1, dir:  1 },
+  "L":  { axis: 'x', layer: -1, dir:  1 },
+  "L'": { axis: 'x', layer: -1, dir: -1 },
+  "F":  { axis: 'z', layer:  1, dir: -1 },
+  "F'": { axis: 'z', layer:  1, dir:  1 },
+  "B":  { axis: 'z', layer: -1, dir:  1 },
+  "B'": { axis: 'z', layer: -1, dir: -1 },
+};
+const ALL_MOVES = Object.keys(moveMap);
+
+function snapVec(v) {
+  const ax = Math.abs(v.x), ay = Math.abs(v.y), az = Math.abs(v.z);
+  if (ax >= ay && ax >= az) return new THREE.Vector3(Math.sign(v.x) || 1, 0, 0);
+  if (ay >= az)             return new THREE.Vector3(0, Math.sign(v.y) || 1, 0);
+  return new THREE.Vector3(0, 0, Math.sign(v.z) || 1);
+}
+function snapRotation(obj) {
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(obj.quaternion);
+  const e = m.elements;
+  const sx = snapVec(new THREE.Vector3(e[0], e[1], e[2]));
+  const sy = snapVec(new THREE.Vector3(e[4], e[5], e[6]));
+  const sz = snapVec(new THREE.Vector3(e[8], e[9], e[10]));
+  obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sx, sy, sz));
+}
+
+function performMove(move) {
+  if (busy) return Promise.resolve();
+  busy = true; updateButtonsEnabled();
+  const m = moveMap[move];
+  const pivot = new THREE.Group();
+  cubeGroup.add(pivot);
+  const layerCubies = cubies.filter(c => {
+    if (m.axis === 'x') return c.userData.gx === m.layer;
+    if (m.axis === 'y') return c.userData.gy === m.layer;
+    return c.userData.gz === m.layer;
+  });
+  for (const c of layerCubies) pivot.attach(c);
+  const target = m.dir * Math.PI / 2;
+  const start = performance.now();
+  return new Promise((resolve) => {
+    function step(t) {
+      const p = Math.min(1, (t - start) / ANIM_MS);
+      const eased = 0.5 - 0.5 * Math.cos(p * Math.PI);
+      pivot.rotation[m.axis] = eased * target;
+      if (p < 1) requestAnimationFrame(step);
+      else {
+        for (const c of [...layerCubies]) {
+          cubeGroup.attach(c);
+          c.position.x = Math.round(c.position.x / SPACING) * SPACING;
+          c.position.y = Math.round(c.position.y / SPACING) * SPACING;
+          c.position.z = Math.round(c.position.z / SPACING) * SPACING;
+          snapRotation(c);
+          c.userData.gx = Math.round(c.position.x / SPACING);
+          c.userData.gy = Math.round(c.position.y / SPACING);
+          c.userData.gz = Math.round(c.position.z / SPACING);
+        }
+        cubeGroup.remove(pivot);
+        busy = false; updateButtonsEnabled();
+        resolve();
+      }
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+// ------- game state -------
+let mode = '2p';            // '2p' | 'ai'
+let currentPlayer = 1;      // 1 = X, 2 = O
+let phase = 'place';        // 'place' | 'rotate'
+let gameOver = false;
+
+const statusText = document.getElementById('status-text');
+const statusPhase = document.getElementById('status-phase');
+const badge = document.getElementById('badge');
+
+function playerLabel(p) {
+  if (mode === 'ai') return p === 1 ? 'You' : 'AI';
+  return `Player ${p}`;
+}
+
+function updateStatus(extra) {
+  if (gameOver) return;
+  const mark = currentPlayer === 1 ? 'X' : 'O';
+  badge.textContent = mark;
+  badge.className = 'badge ' + mark.toLowerCase();
+  if (extra) {
+    statusText.textContent = extra;
+    statusPhase.textContent = '';
+  } else {
+    statusText.textContent = `${playerLabel(currentPlayer)} — ` +
+      (phase === 'place' ? 'tap a sticker' : 'make a move');
+    statusPhase.textContent = phase === 'place' ? '(place)' : '(rotate)';
+  }
+  updateButtonsEnabled();
+}
+function updateButtonsEnabled() {
+  const isAITurn = mode === 'ai' && currentPlayer === 2;
+  document.querySelectorAll('button.move').forEach(b => {
+    b.disabled = gameOver || phase !== 'rotate' || busy || isAITurn;
+  });
+}
+
+// ------- click -> place mark -------
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+
+function handleClick(e) {
+  if (gameOver || busy || phase !== 'place') return;
+  if (mode === 'ai' && currentPlayer === 2) return;
+  const rect = dom.getBoundingClientRect();
+  ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(stickers, false);
+  if (hits.length === 0) return;
+  const sticker = hits[0].object;
+  if (sticker.userData.mark) return;
+  placeMark(sticker, currentPlayer === 1 ? 'X' : 'O');
+}
+
+function placeMark(sticker, mark) {
+  setStickerMark(sticker, mark);
+  phase = 'rotate';
+  updateStatus();
+}
+
+// ------- move buttons -------
+document.querySelectorAll('button.move').forEach(btn => {
+  btn.addEventListener('click', () => doHumanMove(btn.dataset.move));
+});
+
+async function doHumanMove(move) {
+  if (gameOver || busy || phase !== 'rotate') return;
+  if (mode === 'ai' && currentPlayer === 2) return;
+  await performMove(move);
+  await endTurn();
+}
+
+async function endTurn() {
+  const winner = checkWin();
+  if (winner) { gameOver = true; showWinner(winner); return; }
+  if (boardFull()) { gameOver = true; showWinner({ draw: true }); return; }
+  currentPlayer = currentPlayer === 1 ? 2 : 1;
+  phase = 'place';
+  updateStatus();
+  if (mode === 'ai' && currentPlayer === 2 && !gameOver) {
+    await runAITurn();
+  }
+}
+
+function boardFull() {
+  return stickers.every(s => s.userData.mark);
+}
+
+// ------- win detection -------
+const FACE_LABEL = { '+x':'Right','-x':'Left','+y':'Top','-y':'Bottom','+z':'Front','-z':'Back' };
+
+function classifyStickers() {
+  cubeGroup.updateMatrixWorld(true);
+  const cgInv = new THREE.Matrix4().copy(cubeGroup.matrixWorld).invert();
+  const cgQ = new THREE.Quaternion(); cubeGroup.getWorldQuaternion(cgQ);
+  const cgInvQ = cgQ.clone().invert();
+  const buckets = { '+x':[], '-x':[], '+y':[], '-y':[], '+z':[], '-z':[] };
+  for (const s of stickers) {
+    const q = new THREE.Quaternion(); s.getWorldQuaternion(q);
+    const local = q.clone().premultiply(cgInvQ);
+    const n = new THREE.Vector3(0, 0, 1).applyQuaternion(local);
+    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+    let key;
+    if (ax > ay && ax > az) key = n.x > 0 ? '+x' : '-x';
+    else if (ay > az)       key = n.y > 0 ? '+y' : '-y';
+    else                    key = n.z > 0 ? '+z' : '-z';
+    const p = new THREE.Vector3(); s.getWorldPosition(p); p.applyMatrix4(cgInv);
+    buckets[key].push({ s, x: p.x, y: p.y, z: p.z });
+  }
+  return buckets;
+}
+
+function checkWinForMark(mark) {
+  const buckets = classifyStickers();
+  for (const key of Object.keys(buckets)) {
+    const list = buckets[key];
+    if (list.length !== 9) continue;
+    let axisU, axisV;
+    const ax = key[1];
+    if (ax === 'x')      { axisU = 'z'; axisV = 'y'; }
+    else if (ax === 'y') { axisU = 'x'; axisV = 'z'; }
+    else                 { axisU = 'x'; axisV = 'y'; }
+    const grid = [[null,null,null],[null,null,null],[null,null,null]];
+    for (const it of list) {
+      const u = Math.round(it[axisU] / SPACING);
+      const v = Math.round(it[axisV] / SPACING);
+      const ui = u + 1, vi = v + 1;
+      if (ui>=0 && ui<3 && vi>=0 && vi<3) grid[vi][ui] = it.s.userData.mark;
+    }
+    const lines = [
+      [grid[0][0],grid[0][1],grid[0][2]],
+      [grid[1][0],grid[1][1],grid[1][2]],
+      [grid[2][0],grid[2][1],grid[2][2]],
+      [grid[0][0],grid[1][0],grid[2][0]],
+      [grid[0][1],grid[1][1],grid[2][1]],
+      [grid[0][2],grid[1][2],grid[2][2]],
+      [grid[0][0],grid[1][1],grid[2][2]],
+      [grid[0][2],grid[1][1],grid[2][0]],
+    ];
+    for (const ln of lines) {
+      if (ln[0] && ln[0] === ln[1] && ln[1] === ln[2]) {
+        if (!mark || ln[0] === mark) return { mark: ln[0], face: FACE_LABEL[key] };
+      }
+    }
+  }
+  return null;
+}
+function checkWin() { return checkWinForMark(null); }
+
+function showWinner(result) {
+  const overlay = document.getElementById('winner-overlay');
+  const title = document.getElementById('winner-title');
+  const sub = document.getElementById('winner-sub');
+  if (result.draw) {
+    title.textContent = "It's a draw";
+    sub.textContent = "All stickers filled with no three in a row.";
+  } else {
+    const who = mode === 'ai'
+      ? (result.mark === 'X' ? 'You win!' : 'AI wins!')
+      : `${result.mark} wins!`;
+    title.textContent = who;
+    sub.textContent = `Three ${result.mark}s on the ${result.face} face`;
+  }
+  overlay.style.display = 'flex';
+  updateButtonsEnabled();
+}
+
+document.getElementById('new-game').addEventListener('click', () => location.reload());
+document.getElementById('reset-btn').addEventListener('click', () => location.reload());
+
+// ------- mode toggle (with persistence) -------
+const btn2p = document.getElementById('mode-2p');
+const btnAi = document.getElementById('mode-ai');
+
+const savedMode = localStorage.getItem('rtt-mode');
+if (savedMode === 'ai') {
+  mode = 'ai';
+  btn2p.classList.remove('active');
+  btnAi.classList.add('active');
+}
+
+btn2p.addEventListener('click', () => {
+  if (mode === '2p') return;
+  localStorage.setItem('rtt-mode', '2p');
+  location.reload();
+});
+btnAi.addEventListener('click', () => {
+  if (mode === 'ai') return;
+  localStorage.setItem('rtt-mode', 'ai');
+  location.reload();
+});
+
+// ------- AI -------
+async function runAITurn() {
+  updateStatus('AI is thinking…');
+  await sleep(450);
+
+  // 1) PLACE: try to win, else block, else heuristic
+  const empties = stickers.filter(s => !s.userData.mark);
+
+  let chosen = findWinningPlacement('O', empties);
+  if (!chosen) chosen = findWinningPlacement('X', empties); // block X
+
+  if (!chosen) {
+    chosen = pickHeuristicSticker(empties);
+  }
+
+  setStickerMark(chosen, 'O');
+  await sleep(350);
+
+  // 2) ROTATE: pick a move that doesn't hand the win to X, and prefers winning for O
+  updateStatus('AI is moving…');
+  await sleep(300);
+
+  const move = pickAIMove();
+  await performMove(move);
+  await endTurn();
+}
+
+function findWinningPlacement(mark, empties) {
+  for (const s of empties) {
+    s.userData.mark = mark;
+    const w = checkWinForMark(mark);
+    s.userData.mark = null;
+    if (w) return s;
+  }
+  return null;
+}
+
+function pickHeuristicSticker(empties) {
+  // Score each candidate by how many "two-in-a-row" lines for O it joins or creates,
+  // minus how many it gives to X (in current orientation).
+  const buckets = classifyStickers();
+  // Build a sticker -> (face, ui, vi) map
+  const map = new Map();
+  for (const key of Object.keys(buckets)) {
+    const list = buckets[key];
+    let axisU, axisV;
+    const ax = key[1];
+    if (ax === 'x')      { axisU = 'z'; axisV = 'y'; }
+    else if (ax === 'y') { axisU = 'x'; axisV = 'z'; }
+    else                 { axisU = 'x'; axisV = 'y'; }
+    for (const it of list) {
+      const u = Math.round(it[axisU] / SPACING) + 1;
+      const v = Math.round(it[axisV] / SPACING) + 1;
+      map.set(it.s, { face: key, list, u, v, axisU, axisV });
+    }
+  }
+  let best = null, bestScore = -Infinity;
+  for (const s of empties) {
+    const info = map.get(s);
+    if (!info) continue;
+    const grid = [[null,null,null],[null,null,null],[null,null,null]];
+    for (const it of info.list) {
+      const u = Math.round(it[info.axisU] / SPACING) + 1;
+      const v = Math.round(it[info.axisV] / SPACING) + 1;
+      grid[v][u] = it.s.userData.mark;
+    }
+    grid[info.v][info.u] = 'O';
+    let score = 0;
+    const lines = linesOf(grid);
+    for (const ln of lines) {
+      // Score: lines with O and no X are good; lines with X and no O are dangerous.
+      const o = ln.filter(c => c === 'O').length;
+      const x = ln.filter(c => c === 'X').length;
+      if (x === 0 && o > 0) score += o * o;       // 1->1, 2->4
+      if (o === 0 && x > 0) score -= x * x;
+    }
+    // Slight bias toward face centers (more lines pass through)
+    if (info.u === 1 && info.v === 1) score += 1;
+    if (score > bestScore) { bestScore = score; best = s; }
+  }
+  return best || empties[0];
+}
+
+function linesOf(grid) {
+  return [
+    grid[0], grid[1], grid[2],
+    [grid[0][0],grid[1][0],grid[2][0]],
+    [grid[0][1],grid[1][1],grid[2][1]],
+    [grid[0][2],grid[1][2],grid[2][2]],
+    [grid[0][0],grid[1][1],grid[2][2]],
+    [grid[0][2],grid[1][1],grid[2][0]],
+  ];
+}
+
+function pickAIMove() {
+  // After placing O, evaluate each move: would it give O a win? give X a win? otherwise neutral.
+  // Best: a move that makes O win. Worst: a move that gives X a win.
+  const candidates = [];
+  for (const mv of ALL_MOVES) {
+    const ok = simulateMove(mv);
+    if (!ok) continue;
+    const oWin = checkWinForMark('O');
+    const xWin = checkWinForMark('X');
+    undoSimulatedMove(mv);
+    let score = 0;
+    if (oWin) score += 1000;
+    if (xWin) score -= 1000;
+    score += Math.random();
+    candidates.push({ mv, score });
+  }
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0]?.mv || ALL_MOVES[Math.floor(Math.random() * ALL_MOVES.length)];
+}
+
+// Synchronously rotate (no animation) for AI lookahead
+function simulateMove(move) {
+  const m = moveMap[move];
+  const pivot = new THREE.Group();
+  cubeGroup.add(pivot);
+  const layerCubies = cubies.filter(c => {
+    if (m.axis === 'x') return c.userData.gx === m.layer;
+    if (m.axis === 'y') return c.userData.gy === m.layer;
+    return c.userData.gz === m.layer;
+  });
+  for (const c of layerCubies) pivot.attach(c);
+  pivot.rotation[m.axis] = m.dir * Math.PI / 2;
+  for (const c of [...layerCubies]) {
+    cubeGroup.attach(c);
+    c.position.x = Math.round(c.position.x / SPACING) * SPACING;
+    c.position.y = Math.round(c.position.y / SPACING) * SPACING;
+    c.position.z = Math.round(c.position.z / SPACING) * SPACING;
+    snapRotation(c);
+    c.userData.gx = Math.round(c.position.x / SPACING);
+    c.userData.gy = Math.round(c.position.y / SPACING);
+    c.userData.gz = Math.round(c.position.z / SPACING);
+  }
+  cubeGroup.remove(pivot);
+  return true;
+}
+function undoSimulatedMove(move) {
+  // Undo = apply the inverse move
+  const inv = move.endsWith("'") ? move.slice(0, -1) : move + "'";
+  simulateMove(inv);
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ------- render loop -------
+function animate() {
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+animate();
+updateStatus();
+</script>
+</body>
+</html>
